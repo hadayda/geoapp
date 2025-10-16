@@ -1,0 +1,651 @@
+---
+alwaysApply: false
+---
+# GeoApp Cursor Rules
+
+## Project Overview
+GeoApp is a full-stack application for managing users and their addresses with a Go backend and React frontend.
+
+## Tech Stack
+
+### Backend
+- **Language:** Go 1.21+
+- **Router:** gorilla/mux
+- **ORM:** Bun (uptrace/bun) with PostgreSQL dialect
+- **Database:** PostgreSQL 15
+- **Migrations:** golang-migrate
+- **Environment:** godotenv
+- **CORS:** rs/cors
+
+### Frontend
+- **Framework:** React 18
+- **Language:** TypeScript
+- **Build Tool:** Vite
+- **Styling:** Tailwind CSS
+- **Routing:** React Router v6
+- **HTTP Client:** Native fetch API
+
+### DevOps
+- **Containerization:** Docker
+- **Orchestration:** Docker Compose
+- **Database Port:** 5499 (mapped from container's 5432)
+- **Backend Port:** 8099
+
+## Project Structure
+
+```
+geoapp/
+├── backend/
+│   ├── controllers/       # HTTP request handlers
+│   ├── db/               # Database connection setup
+│   ├── migrations/       # SQL migration files (up/down)
+│   ├── models/           # Data models with Bun ORM tags
+│   ├── routes/           # Route definitions
+│   ├── seeds/            # Seed data scripts
+│   ├── main.go           # Entry point with CORS and server setup
+│   ├── go.mod            # Go dependencies
+│   ├── Dockerfile        # Backend container config
+│   └── Makefile          # Development commands
+└── frontend/
+    ├── src/
+    │   ├── components/   # Reusable React components
+    │   ├── pages/        # Page-level components
+    │   ├── services/     # API service layer
+    │   ├── types/        # TypeScript type definitions
+    │   ├── App.tsx       # Root component with router
+    │   └── main.tsx      # Entry point
+    ├── package.json
+    └── vite.config.ts
+```
+
+## Backend Code Patterns
+
+### Controller Pattern
+- Controllers handle HTTP requests and responses
+- Use `context.Background()` for database operations
+- Set `Content-Type: application/json` headers
+- Handle errors with appropriate HTTP status codes
+- Use gorilla/mux for URL parameters with `mux.Vars(r)`
+
+Example:
+```go
+func GetUser(w http.ResponseWriter, r *http.Request) {
+    ctx := context.Background()
+    params := mux.Vars(r)
+    
+    userID, err := uuid.Parse(params["id"])
+    if err != nil {
+        http.Error(w, "Invalid user ID", http.StatusBadRequest)
+        return
+    }
+    
+    var user models.User
+    err = db.DB.NewSelect().
+        Model(&user).
+        Where("id = ?", userID).
+        Relation("Addresses").
+        Scan(ctx)
+    
+    if err != nil {
+        http.Error(w, "User not found", http.StatusNotFound)
+        return
+    }
+    
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(user)
+}
+```
+
+### Model Pattern
+- Use Bun ORM tags for table mapping
+- UUID primary keys with `gen_random_uuid()` default
+- Timestamps with `nullzero` and `default:current_timestamp`
+- Relations defined with `bun:"rel:has-many"` or similar
+- JSON tags for API serialization
+- Embed `bun.BaseModel` for table metadata
+
+Example:
+```go
+type User struct {
+    bun.BaseModel `bun:"table:users,alias:u"`
+    
+    ID        uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()" json:"id"`
+    Name      string    `bun:"name,notnull" json:"name"`
+    Email     string    `bun:"email,notnull" json:"email"`
+    CreatedAt time.Time `bun:"created_at,nullzero,notnull,default:current_timestamp" json:"created_at"`
+    
+    Addresses []Address `bun:"rel:has-many,join:id=user_id" json:"addresses,omitempty"`
+}
+```
+
+### Database Operations
+- Use `db.DB.NewSelect()` for queries
+- Chain methods: `.Model()`, `.Where()`, `.Relation()`, `.Scan()`
+- Load relations with `.Relation("RelationName")`
+- Always pass context to Scan operations
+
+### Migration Files
+- Use numbered migrations: `000001_description.up.sql` and `000001_description.down.sql`
+- UUID types use `gen_random_uuid()` for defaults
+- Foreign keys with `ON DELETE CASCADE`
+- Indexes on foreign keys for performance
+
+## Frontend Code Patterns
+
+### Component Structure
+- Functional components with TypeScript
+- Use React hooks (useState, useEffect, useNavigate)
+- Props should be typed with interfaces
+- Keep components focused and single-purpose
+
+### Styling
+- Tailwind CSS utility classes
+- Consistent spacing: `px-4 sm:px-6 lg:px-8`
+- Responsive design with breakpoints
+- Modern UI with gray color scheme and shadows
+
+### API Layer
+- Centralized API service in `services/api.ts`
+- Async/await with native fetch
+- Error handling with try/catch
+- API base URL: `http://localhost:8099`
+
+Example:
+```typescript
+export const api = {
+  async getUsers(): Promise<User[]> {
+    const response = await fetch(`${API_BASE_URL}/users`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch users');
+    }
+    return response.json();
+  }
+};
+```
+
+### Routing
+- React Router v6 with Routes and Route
+- Navigate programmatically with `useNavigate()`
+- URL parameters with `useParams()`
+
+### Type Definitions
+- Centralized types in `types/index.ts`
+- Match backend model structure
+- Use proper TypeScript types (not any)
+
+## Development Workflow
+
+### Starting the Application
+```bash
+# Start database and backend
+docker-compose up -d
+
+# Run migrations (from backend/)
+cd backend
+make migrate-up
+
+# Seed database
+make seed
+
+# Start frontend (from frontend/)
+cd frontend
+npm install
+npm run dev
+```
+
+### Common Backend Commands
+- `make run` - Start the backend server
+- `make migrate-up` - Apply migrations
+- `make migrate-down` - Rollback migrations
+- `make seed` - Seed the database
+
+### Common Frontend Commands
+- `npm run dev` - Development server
+- `npm run build` - Production build
+- `npm run preview` - Preview production build
+
+## API Endpoints
+
+Current endpoints:
+- `GET /users` - List all users with addresses
+- `GET /users/{id}` - Get specific user with addresses
+- `GET /addresses` - List all addresses with user info
+
+## Database Schema
+
+### Relationships
+- Users → Addresses (1:N)
+- All IDs are UUIDs
+- Timestamps track creation time
+
+## Code Style Guidelines
+
+### Go
+- Package names: lowercase, no underscores
+- Exported functions: PascalCase
+- Unexported functions: camelCase
+- Error handling: check every error, return meaningful messages
+- Use context for cancellation and timeouts
+- Import grouping: stdlib, external, internal
+
+### TypeScript/React
+- Components: PascalCase
+- Functions/variables: camelCase
+- Interfaces: PascalCase with descriptive names
+- Avoid `any` type
+- Use const for immutable values
+- Arrow functions for components and callbacks
+
+### General
+- Clear, descriptive variable and function names
+- Comments for complex logic only
+- Keep functions focused and small
+- DRY principle: avoid code duplication
+
+## Environment Configuration
+
+### Backend (.env)
+```
+DB_HOST=localhost
+DB_PORT=5499
+DB_USER=postgres
+DB_PASSWORD=postgres
+DB_NAME=geoapp
+DB_SSLMODE=disable
+SERVER_PORT=8099
+```
+
+### Docker Compose
+- PostgreSQL on port 5499
+- Backend on port 8099
+- Healthcheck ensures database is ready
+- Volume persistence for PostgreSQL data
+
+## When Adding New Features
+
+### Adding a Backend Endpoint
+1. Create/update model in `models/`
+2. Create migration files in `migrations/`
+3. Create controller function in `controllers/`
+4. Register route in `routes/routes.go`
+5. Run migrations and test
+
+### Adding a Frontend Feature
+1. Define types in `types/index.ts`
+2. Add API method in `services/api.ts`
+3. Create/update component in `components/` or `pages/`
+4. Add route in `App.tsx` if needed
+5. Style with Tailwind CSS
+
+## Testing Considerations
+- Test API endpoints with curl or Postman
+- Check CORS headers for frontend integration
+- Verify database relationships load correctly
+- Test error cases (invalid IDs, not found, etc.)
+
+## Common Issues & Solutions
+
+### Backend can't connect to database
+- Check docker-compose services are running
+- Verify DB_PORT is 5499 (not default 5432)
+- Wait for PostgreSQL healthcheck to pass
+
+### Frontend can't reach backend
+- Ensure backend is on port 8099
+- Check CORS configuration in main.go
+- Verify API_BASE_URL in api.ts
+
+### Migrations fail
+- Ensure PostgreSQL is fully started
+- Check if migrations already applied
+- Use `make migrate-down` to rollback if needed
+
+## Best Practices
+
+1. **Always use transactions** for multi-step database operations
+2. **Validate input** before processing (UUIDs, required fields)
+3. **Use proper HTTP status codes** (200, 201, 400, 404, 500)
+4. **Handle errors gracefully** with meaningful messages
+5. **Use TypeScript strictly** - no implicit any
+6. **Keep components small** and focused
+7. **Use semantic HTML** for accessibility
+8. **Mobile-first responsive** design
+9. **Environment variables** for configuration
+10. **Migrations** for all schema changes
+
+## Security Notes
+- CORS set to allow all origins (*) - suitable for development only
+- No authentication implemented - add before production
+- SQL injection prevented by Bun ORM parameterization
+- Input validation needed for user data
+
+## Performance Considerations
+- Use `.Relation()` to avoid N+1 queries
+- Database indexes on foreign keys
+- Frontend: lazy loading for large datasets
+- Consider pagination for large result sets
+
+# GeoApp Cursor Rules
+
+## Project Overview
+GeoApp is a full-stack application for managing users and their addresses with a Go backend and React frontend.
+
+## Tech Stack
+
+### Backend
+- **Language:** Go 1.21+
+- **Router:** gorilla/mux
+- **ORM:** Bun (uptrace/bun) with PostgreSQL dialect
+- **Database:** PostgreSQL 15
+- **Migrations:** golang-migrate
+- **Environment:** godotenv
+- **CORS:** rs/cors
+
+### Frontend
+- **Framework:** React 18
+- **Language:** TypeScript
+- **Build Tool:** Vite
+- **Styling:** Tailwind CSS
+- **Routing:** React Router v6
+- **HTTP Client:** Native fetch API
+
+### DevOps
+- **Containerization:** Docker
+- **Orchestration:** Docker Compose
+- **Database Port:** 5499 (mapped from container's 5432)
+- **Backend Port:** 8099
+
+## Project Structure
+
+```
+geoapp/
+├── backend/
+│   ├── controllers/       # HTTP request handlers
+│   ├── db/               # Database connection setup
+│   ├── migrations/       # SQL migration files (up/down)
+│   ├── models/           # Data models with Bun ORM tags
+│   ├── routes/           # Route definitions
+│   ├── seeds/            # Seed data scripts
+│   ├── main.go           # Entry point with CORS and server setup
+│   ├── go.mod            # Go dependencies
+│   ├── Dockerfile        # Backend container config
+│   └── Makefile          # Development commands
+└── frontend/
+    ├── src/
+    │   ├── components/   # Reusable React components
+    │   ├── pages/        # Page-level components
+    │   ├── services/     # API service layer
+    │   ├── types/        # TypeScript type definitions
+    │   ├── App.tsx       # Root component with router
+    │   └── main.tsx      # Entry point
+    ├── package.json
+    └── vite.config.ts
+```
+
+## Backend Code Patterns
+
+### Controller Pattern
+- Controllers handle HTTP requests and responses
+- Use `context.Background()` for database operations
+- Set `Content-Type: application/json` headers
+- Handle errors with appropriate HTTP status codes
+- Use gorilla/mux for URL parameters with `mux.Vars(r)`
+
+Example:
+```go
+func GetUser(w http.ResponseWriter, r *http.Request) {
+    ctx := context.Background()
+    params := mux.Vars(r)
+    
+    userID, err := uuid.Parse(params["id"])
+    if err != nil {
+        http.Error(w, "Invalid user ID", http.StatusBadRequest)
+        return
+    }
+    
+    var user models.User
+    err = db.DB.NewSelect().
+        Model(&user).
+        Where("id = ?", userID).
+        Relation("Addresses").
+        Scan(ctx)
+    
+    if err != nil {
+        http.Error(w, "User not found", http.StatusNotFound)
+        return
+    }
+    
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(user)
+}
+```
+
+### Model Pattern
+- Use Bun ORM tags for table mapping
+- UUID primary keys with `gen_random_uuid()` default
+- Timestamps with `nullzero` and `default:current_timestamp`
+- Relations defined with `bun:"rel:has-many"` or similar
+- JSON tags for API serialization
+- Embed `bun.BaseModel` for table metadata
+
+Example:
+```go
+type User struct {
+    bun.BaseModel `bun:"table:users,alias:u"`
+    
+    ID        uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()" json:"id"`
+    Name      string    `bun:"name,notnull" json:"name"`
+    Email     string    `bun:"email,notnull" json:"email"`
+    CreatedAt time.Time `bun:"created_at,nullzero,notnull,default:current_timestamp" json:"created_at"`
+    
+    Addresses []Address `bun:"rel:has-many,join:id=user_id" json:"addresses,omitempty"`
+}
+```
+
+### Database Operations
+- Use `db.DB.NewSelect()` for queries
+- Chain methods: `.Model()`, `.Where()`, `.Relation()`, `.Scan()`
+- Load relations with `.Relation("RelationName")`
+- Always pass context to Scan operations
+
+### Migration Files
+- Use numbered migrations: `000001_description.up.sql` and `000001_description.down.sql`
+- UUID types use `gen_random_uuid()` for defaults
+- Foreign keys with `ON DELETE CASCADE`
+- Indexes on foreign keys for performance
+
+## Frontend Code Patterns
+
+### Component Structure
+- Functional components with TypeScript
+- Use React hooks (useState, useEffect, useNavigate)
+- Props should be typed with interfaces
+- Keep components focused and single-purpose
+
+### Styling
+- Tailwind CSS utility classes
+- Consistent spacing: `px-4 sm:px-6 lg:px-8`
+- Responsive design with breakpoints
+- Modern UI with gray color scheme and shadows
+
+### API Layer
+- Centralized API service in `services/api.ts`
+- Async/await with native fetch
+- Error handling with try/catch
+- API base URL: `http://localhost:8099`
+
+Example:
+```typescript
+export const api = {
+  async getUsers(): Promise<User[]> {
+    const response = await fetch(`${API_BASE_URL}/users`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch users');
+    }
+    return response.json();
+  }
+};
+```
+
+### Routing
+- React Router v6 with Routes and Route
+- Navigate programmatically with `useNavigate()`
+- URL parameters with `useParams()`
+
+### Type Definitions
+- Centralized types in `types/index.ts`
+- Match backend model structure
+- Use proper TypeScript types (not any)
+
+## Development Workflow
+
+### Starting the Application
+```bash
+# Start database and backend
+docker-compose up -d
+
+# Run migrations (from backend/)
+cd backend
+make migrate-up
+
+# Seed database
+make seed
+
+# Start frontend (from frontend/)
+cd frontend
+npm install
+npm run dev
+```
+
+### Common Backend Commands
+- `make run` - Start the backend server
+- `make migrate-up` - Apply migrations
+- `make migrate-down` - Rollback migrations
+- `make seed` - Seed the database
+
+### Common Frontend Commands
+- `npm run dev` - Development server
+- `npm run build` - Production build
+- `npm run preview` - Preview production build
+
+## API Endpoints
+
+Current endpoints:
+- `GET /users` - List all users with addresses
+- `GET /users/{id}` - Get specific user with addresses
+- `GET /addresses` - List all addresses with user info
+
+## Database Schema
+
+### Relationships
+- Users → Addresses (1:N)
+- All IDs are UUIDs
+- Timestamps track creation time
+
+## Code Style Guidelines
+
+### Go
+- Package names: lowercase, no underscores
+- Exported functions: PascalCase
+- Unexported functions: camelCase
+- Error handling: check every error, return meaningful messages
+- Use context for cancellation and timeouts
+- Import grouping: stdlib, external, internal
+
+### TypeScript/React
+- Components: PascalCase
+- Functions/variables: camelCase
+- Interfaces: PascalCase with descriptive names
+- Avoid `any` type
+- Use const for immutable values
+- Arrow functions for components and callbacks
+
+### General
+- Clear, descriptive variable and function names
+- Comments for complex logic only
+- Keep functions focused and small
+- DRY principle: avoid code duplication
+
+## Environment Configuration
+
+### Backend (.env)
+```
+DB_HOST=localhost
+DB_PORT=5499
+DB_USER=postgres
+DB_PASSWORD=postgres
+DB_NAME=geoapp
+DB_SSLMODE=disable
+SERVER_PORT=8099
+```
+
+### Docker Compose
+- PostgreSQL on port 5499
+- Backend on port 8099
+- Healthcheck ensures database is ready
+- Volume persistence for PostgreSQL data
+
+## When Adding New Features
+
+### Adding a Backend Endpoint
+1. Create/update model in `models/`
+2. Create migration files in `migrations/`
+3. Create controller function in `controllers/`
+4. Register route in `routes/routes.go`
+5. Run migrations and test
+
+### Adding a Frontend Feature
+1. Define types in `types/index.ts`
+2. Add API method in `services/api.ts`
+3. Create/update component in `components/` or `pages/`
+4. Add route in `App.tsx` if needed
+5. Style with Tailwind CSS
+
+## Testing Considerations
+- Test API endpoints with curl or Postman
+- Check CORS headers for frontend integration
+- Verify database relationships load correctly
+- Test error cases (invalid IDs, not found, etc.)
+
+## Common Issues & Solutions
+
+### Backend can't connect to database
+- Check docker-compose services are running
+- Verify DB_PORT is 5499 (not default 5432)
+- Wait for PostgreSQL healthcheck to pass
+
+### Frontend can't reach backend
+- Ensure backend is on port 8099
+- Check CORS configuration in main.go
+- Verify API_BASE_URL in api.ts
+
+### Migrations fail
+- Ensure PostgreSQL is fully started
+- Check if migrations already applied
+- Use `make migrate-down` to rollback if needed
+
+## Best Practices
+
+1. **Always use transactions** for multi-step database operations
+2. **Validate input** before processing (UUIDs, required fields)
+3. **Use proper HTTP status codes** (200, 201, 400, 404, 500)
+4. **Handle errors gracefully** with meaningful messages
+5. **Use TypeScript strictly** - no implicit any
+6. **Keep components small** and focused
+7. **Use semantic HTML** for accessibility
+8. **Mobile-first responsive** design
+9. **Environment variables** for configuration
+10. **Migrations** for all schema changes
+
+## Security Notes
+- CORS set to allow all origins (*) - suitable for development only
+- No authentication implemented - add before production
+- SQL injection prevented by Bun ORM parameterization
+- Input validation needed for user data
+
+## Performance Considerations
+- Use `.Relation()` to avoid N+1 queries
+- Database indexes on foreign keys
+- Frontend: lazy loading for large datasets
+- Consider pagination for large result sets
+

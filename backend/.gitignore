@@ -1,0 +1,11 @@
+.env
+!.env.template
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+
